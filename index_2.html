@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>ลงทะเบียนคนขับ SSK</title>
+<style>
+  :root {
+    --green: #06C755;
+    --dark: #1f2937;
+    --muted: #6b7280;
+    --bg: #f3f4f6;
+    --card: #ffffff;
+    --red: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--dark);
+    font-family: -apple-system, "Noto Sans Thai", "Sukhumvit Set", Prompt, sans-serif;
+  }
+  .wrap { max-width: 480px; margin: 0 auto; padding: 16px; }
+  .card {
+    background: var(--card); border-radius: 16px; padding: 20px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.08); margin-bottom: 14px;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 6px; }
+  .profile { display: flex; align-items: center; gap: 12px; }
+  .profile img { width: 48px; height: 48px; border-radius: 50%; background: #e5e7eb; }
+  .profile .n { font-weight: 600; }
+  .profile .u { font-size: 11px; color: var(--muted); word-break: break-all; }
+  label { display: block; font-size: 14px; font-weight: 600; margin: 14px 0 6px; }
+  select, input {
+    width: 100%; padding: 12px 14px; font-size: 16px;
+    border: 1px solid #d1d5db; border-radius: 10px; background: #fff;
+  }
+  select:focus, input:focus { outline: 2px solid var(--green); border-color: var(--green); }
+  button {
+    width: 100%; margin-top: 20px; padding: 14px; font-size: 17px; font-weight: 700;
+    color: #fff; background: var(--green); border: 0; border-radius: 12px;
+  }
+  button:disabled { background: #9ca3af; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .err {
+    display: none; margin-top: 14px; padding: 12px; border-radius: 10px;
+    background: #fef2f2; color: var(--red); font-size: 14px;
+  }
+  .center { text-align: center; padding: 40px 20px; }
+  .big { font-size: 52px; margin-bottom: 8px; }
+  .badge {
+    display: inline-block; font-size: 12px; padding: 2px 10px; border-radius: 999px;
+    background: #ecfdf5; color: #047857; margin-top: 6px;
+  }
+  #page-form, #page-done, #page-fatal { display: none; }
+  .spinner {
+    width: 36px; height: 36px; margin: 0 auto 12px; border-radius: 50%;
+    border: 4px solid #e5e7eb; border-top-color: var(--green);
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- โหลด -->
+  <div id="page-loading" class="card center">
+    <div class="spinner"></div>
+    <div>กำลังเชื่อมต่อ LINE…</div>
+  </div>
+
+  <!-- ฟอร์มลงทะเบียน -->
+  <div id="page-form">
+    <div class="card">
+      <h1>ลงทะเบียนคนขับ 🚚</h1>
+      <p class="sub">SSK — ระบบจัดส่งอะไหล่</p>
+      <div class="profile">
+        <img id="pf-pic" alt="">
+        <div>
+          <div class="n" id="pf-name"></div>
+          <div class="u" id="pf-uid"></div>
+          <div class="badge" id="pf-current" style="display:none"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <label>คุณคือรถคันไหน *</label>
+      <select id="f-truck"></select>
+      <div class="hint">คันที่มีคนลงทะเบียนแล้วจะเลือกไม่ได้</div>
+
+      <label>ชื่อ-นามสกุล *</label>
+      <input id="f-fullname" type="text" placeholder="เช่น สมชาย ใจดี" autocomplete="name">
+
+      <label>เบอร์โทร *</label>
+      <input id="f-phone" type="tel" placeholder="0812345678" inputmode="tel" maxlength="12">
+
+      <label>ทะเบียนรถ</label>
+      <input id="f-plate" type="text" placeholder="เช่น 1กข 1234 กรุงเทพฯ">
+
+      <label>รหัส PIN จากแอดมิน *</label>
+      <input id="f-pin" type="tel" placeholder="รหัส 4 หลัก" inputmode="numeric" maxlength="8">
+
+      <div class="err" id="f-err"></div>
+      <button id="f-submit">ลงทะเบียน</button>
+    </div>
+  </div>
+
+  <!-- สำเร็จ -->
+  <div id="page-done" class="card center">
+    <div class="big">✅</div>
+    <h1 id="done-title">ลงทะเบียนสำเร็จ</h1>
+    <p class="sub" id="done-detail"></p>
+    <button onclick="closeLiff()">ปิดหน้านี้</button>
+  </div>
+
+  <!-- เปิดนอก LINE / error ร้ายแรง -->
+  <div id="page-fatal" class="card center">
+    <div class="big">⚠️</div>
+    <p id="fatal-msg">กรุณาเปิดลิงก์นี้ผ่านแอป LINE</p>
+  </div>
+</div>
+
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script>
+  // ===== ค่าตั้งต้น (ใส่ให้แล้ว) =====
+  var LIFF_ID = '2010632093-j95GakMl';
+  var API_URL = 'https://script.google.com/macros/s/AKfycbySRow3Q_8t8kFhUjMIuVWJzBe3FeRkRetlU2f4RINkVBEhvrxTEs9eYv0cj9n_moQi/exec';
+
+  var profile = null;
+
+  function show(id) {
+    ['page-loading','page-form','page-done','page-fatal'].forEach(function (p) {
+      document.getElementById(p).style.display = (p === id) ? 'block' : 'none';
+    });
+  }
+  function fatal(msg) {
+    document.getElementById('fatal-msg').textContent = msg;
+    show('page-fatal');
+  }
+  function closeLiff() {
+    if (liff.isInClient()) liff.closeWindow(); else window.close();
+  }
+
+  // เรียก API ฝั่ง Apps Script (บันทึกลงชีตเดิม)
+  function api(body) {
+    return fetch(API_URL, { method: 'POST', body: JSON.stringify(body) })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      });
+  }
+
+  // ===== เริ่มต้น LIFF (มีตัวจับเวลาฟ้อง error) =====
+  var stage = 'โหลดหน้าเว็บ';
+  setTimeout(function () {
+    if (document.getElementById('page-loading').style.display !== 'none') {
+      fatal('ค้างที่ขั้นตอน: "' + stage + '" นานเกิน 12 วิ — แคปหน้าจอนี้ส่งให้แอดมิน');
+    }
+  }, 12000);
+
+  (function init() {
+    try {
+      if (typeof liff === 'undefined') return fatal('โหลด LINE SDK ไม่สำเร็จ — เช็คสัญญาณเน็ตแล้วเปิดใหม่');
+      stage = 'เชื่อมต่อ LIFF (liff.init)';
+      liff.init({ liffId: LIFF_ID })
+        .then(function () {
+          stage = 'ตรวจสถานะล็อกอิน';
+          if (!liff.isLoggedIn()) { stage = 'กำลังพาไปหน้า login'; liff.login(); return; }
+          stage = 'ดึงโปรไฟล์ LINE';
+          return liff.getProfile().then(function (p) {
+            profile = p;
+            document.getElementById('pf-pic').src = p.pictureUrl || '';
+            document.getElementById('pf-name').textContent = p.displayName || '';
+            document.getElementById('pf-uid').textContent = p.userId;
+            stage = 'โหลดรายชื่อรถจากชีต';
+            loadState();
+          });
+        })
+        .catch(function (e) { fatal('เชื่อมต่อ LINE ไม่สำเร็จที่ "' + stage + '": ' + (e && e.message ? e.message : e)); });
+    } catch (e) {
+      fatal('เกิดข้อผิดพลาด: ' + e.message);
+    }
+  })();
+
+  // โหลดรายชื่อรถจากชีต
+  function loadState() {
+    api({ action: 'state', userId: profile.userId })
+      .then(function (st) {
+        var sel = document.getElementById('f-truck');
+        sel.innerHTML = '<option value="">— เลือกคันรถ —</option>';
+        st.trucks.forEach(function (t) {
+          var opt = document.createElement('option');
+          opt.value = t.id;
+          var label = t.name + (t.zones ? ' · ' + t.zones : '');
+          if (t.mine) label += ' (ของคุณ)';
+          else if (t.registered) label += ' (ลงทะเบียนแล้ว)';
+          opt.textContent = label;
+          opt.disabled = t.registered && !t.mine;
+          if (t.mine) opt.selected = true;
+          sel.appendChild(opt);
+        });
+        if (st.current) {
+          var b = document.getElementById('pf-current');
+          b.textContent = 'ลงทะเบียนอยู่: ' + st.current.name;
+          b.style.display = 'inline-block';
+          if (st.current.fullname) document.getElementById('f-fullname').value = st.current.fullname;
+          if (st.current.phone) document.getElementById('f-phone').value = st.current.phone;
+          if (st.current.plate) document.getElementById('f-plate').value = st.current.plate;
+        }
+        show('page-form');
+      })
+      .catch(function (e) { fatal('โหลดข้อมูลรถไม่สำเร็จ: ' + e.message); });
+  }
+
+  // ส่งฟอร์ม
+  document.getElementById('f-submit').addEventListener('click', function () {
+    var err = document.getElementById('f-err');
+    var btn = document.getElementById('f-submit');
+    err.style.display = 'none';
+    function showErr(m) {
+      err.textContent = m;
+      err.style.display = 'block';
+      btn.disabled = false; btn.textContent = 'ลงทะเบียน';
+    }
+    var payload = {
+      userId: profile.userId,
+      displayName: profile.displayName,
+      truckId: document.getElementById('f-truck').value,
+      fullname: document.getElementById('f-fullname').value.trim(),
+      phone: document.getElementById('f-phone').value.trim(),
+      plate: document.getElementById('f-plate').value.trim(),
+      pin: document.getElementById('f-pin').value.trim()
+    };
+    if (!payload.truckId) return showErr('กรุณาเลือกคันรถ');
+    if (!payload.fullname) return showErr('กรุณากรอกชื่อ-นามสกุล');
+    if (!payload.phone) return showErr('กรุณากรอกเบอร์โทร');
+    if (!payload.pin) return showErr('กรุณากรอกรหัส PIN');
+
+    btn.disabled = true; btn.textContent = 'กำลังบันทึก…';
+
+    api({ action: 'register', payload: payload })
+      .then(function (res) {
+        btn.disabled = false; btn.textContent = 'ลงทะเบียน';
+        if (!res.ok) return showErr(res.message);
+        document.getElementById('done-detail').textContent =
+          res.fullname + ' — ' + res.truckName;
+        show('page-done');
+      })
+      .catch(function (e) { showErr('บันทึกไม่สำเร็จ: ' + e.message); });
+  });
+</script>
+</body>
+</html>
