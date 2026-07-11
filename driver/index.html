@@ -63,10 +63,28 @@
 <script>
 var API = 'https://script.google.com/macros/s/AKfycbySRow3Q_8t8kFhUjMIuVWJzBe3FeRkRetlU2f4RINkVBEhvrxTEs9eYv0cj9n_moQi/exec';
 var profile = null, pendingJob = null;
+var lastPos = { lat: '', lng: '' };
 
 function api(o) {
   return fetch(API, { method: 'POST', body: JSON.stringify(o) }).then(function (r) { return r.json(); });
 }
+
+/* ---- GPS: จับตำแหน่งอัตโนมัติตอนเปิดหน้านี้ + ส่งทุก 2 นาที ---- */
+function grabPos(cb) {
+  if (!navigator.geolocation) { if (cb) cb(); return; }
+  navigator.geolocation.getCurrentPosition(function (p) {
+    lastPos = { lat: p.coords.latitude.toFixed(6), lng: p.coords.longitude.toFixed(6) };
+    if (cb) cb();
+  }, function () { if (cb) cb(); }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
+}
+function pingLoc() {
+  grabPos(function () {
+    if (lastPos.lat && profile) {
+      api({ action: 'ping', userId: profile.userId, lat: lastPos.lat, lng: lastPos.lng }).catch(function () {});
+    }
+  });
+}
+setInterval(pingLoc, 120000);
 function show(id) {
   ['page-loading', 'page-fatal', 'page-main'].forEach(function (p) {
     document.getElementById(p).style.display = p === id ? 'block' : 'none';
@@ -91,7 +109,7 @@ setTimeout(function () {
       liff.init({ liffId: c.driverLiffId }).then(function () {
         if (!liff.isLoggedIn()) { stage = 'พาไป login'; liff.login(); return; }
         stage = 'ดึงโปรไฟล์';
-        liff.getProfile().then(function (p) { profile = p; load(); });
+        liff.getProfile().then(function (p) { profile = p; load(); pingLoc(); });
       }).catch(function (e) { fatal('เชื่อม LINE ไม่สำเร็จ: ' + e.message); });
     }).catch(function (e) { fatal('ติดต่อระบบไม่ได้: ' + e.message); });
   } catch (e) { fatal(e.message); }
@@ -133,13 +151,19 @@ function stBadge(s) {
   var x = m[s] || ['st-doing', s];
   return '<span class="st ' + x[0] + '">' + x[1] + '</span>';
 }
+function navUrl(j) {
+  return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([j.place, j.addr].filter(Boolean).join(' '));
+}
+function navBtn(j) {
+  return '<button class="blue" style="flex:.6" onclick="window.open(\'' + navUrl(j) + '\')">🧭 นำทาง</button>';
+}
 function actionBtns(j) {
   if (j.status === 'จ่ายแล้ว') {
-    return '<div class="btns"><button class="blue" onclick="accept(\'' + j.id + '\', this)">👍 รับงาน</button></div>';
+    return '<div class="btns"><button class="blue" onclick="accept(\'' + j.id + '\', this)">👍 รับงาน</button>' + navBtn(j) + '</div>';
   }
   if (j.status === 'กำลังส่ง') {
     return '<div class="btns">' +
-      '<button onclick="startComplete(\'' + j.id + '\')">📷 ส่งสำเร็จ</button>' +
+      '<button onclick="startComplete(\'' + j.id + '\')">📷 ส่งสำเร็จ</button>' + navBtn(j) +
       '<button class="red" onclick="failJob(\'' + j.id + '\')" style="flex:.6">ส่งไม่ได้</button></div>';
   }
   if (j.status === 'ส่งแล้ว') {
@@ -150,9 +174,11 @@ function actionBtns(j) {
 }
 function accept(id, btn) {
   btn.disabled = true; btn.textContent = 'กำลังบันทึก…';
-  api({ action: 'accept', userId: profile.userId, jobId: id }).then(function (r) {
-    if (!r.ok) { alert(r.message); btn.disabled = false; return; }
-    load();
+  grabPos(function () {
+    api({ action: 'accept', userId: profile.userId, jobId: id, lat: lastPos.lat, lng: lastPos.lng }).then(function (r) {
+      if (!r.ok) { alert(r.message); btn.disabled = false; return; }
+      load();
+    });
   });
 }
 function startComplete(id) {
@@ -187,20 +213,24 @@ function sendComplete(b64) {
   if (!id) return;
   var list = document.getElementById('list');
   list.style.opacity = .5;
-  api({ action: 'complete', userId: profile.userId, jobId: id, photo: b64 }).then(function (r) {
-    list.style.opacity = 1;
-    if (!r.ok) return alert(r.message);
-    pendingJob = null;
-    load();
-  }).catch(function (e) { list.style.opacity = 1; alert('ส่งข้อมูลไม่สำเร็จ: ' + e.message); });
+  grabPos(function () {
+    api({ action: 'complete', userId: profile.userId, jobId: id, photo: b64, lat: lastPos.lat, lng: lastPos.lng }).then(function (r) {
+      list.style.opacity = 1;
+      if (!r.ok) return alert(r.message);
+      pendingJob = null;
+      load();
+    }).catch(function (e) { list.style.opacity = 1; alert('ส่งข้อมูลไม่สำเร็จ: ' + e.message); });
+  });
 }
 function failJob(id) {
   var reason = prompt('ส่งไม่ได้เพราะอะไร? (เช่น ร้านปิด / ของไม่พร้อม)');
   if (reason === null) return;
   if (!reason.trim()) return alert('กรุณาใส่เหตุผล');
-  api({ action: 'failJob', userId: profile.userId, jobId: id, reason: reason.trim() }).then(function (r) {
-    if (!r.ok) return alert(r.message);
-    load();
+  grabPos(function () {
+    api({ action: 'failJob', userId: profile.userId, jobId: id, reason: reason.trim(), lat: lastPos.lat, lng: lastPos.lng }).then(function (r) {
+      if (!r.ok) return alert(r.message);
+      load();
+    });
   });
 }
 </script>
