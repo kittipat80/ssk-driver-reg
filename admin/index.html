@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SSK ศูนย์กระจายงาน</title>
+<style>
+  .viz-root, :root {
+    --surface-1: #fcfcfb;
+    --card: #ffffff;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --line: #e3e2de;
+    --series-1: #2a78d6;   /* น้ำเงิน: แถบปริมาณงาน / จ่ายแล้ว */
+    --seq-150: #b7d3f6;
+    --good: #0ca30c;
+    --warning: #fab219;
+    --critical: #d03b3b;
+    --chip-gray: #ececea;
+  }
+  @media (prefers-color-scheme: dark) {
+    .viz-root, :root {
+      --surface-1: #1a1a19;
+      --card: #242423;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --line: #3a3a37;
+      --series-1: #3987e5;
+      --seq-150: #1c5cab;
+      --chip-gray: #333331;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--surface-1); color: var(--text-primary);
+    font-family: -apple-system, "Noto Sans Thai", "Sukhumvit Set", Prompt, sans-serif;
+    font-size: 15px;
+  }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 12px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 14px 16px; margin-bottom: 12px;
+  }
+  h1 { font-size: 19px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 8px; color: var(--text-secondary); font-weight: 600; }
+  button {
+    padding: 9px 14px; font-size: 14px; font-weight: 600; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--card); color: var(--text-primary); cursor: pointer;
+  }
+  button.primary { background: var(--series-1); border-color: var(--series-1); color: #fff; }
+  button.danger { color: var(--critical); }
+  button:disabled { opacity: .5; }
+  input, select {
+    padding: 9px 10px; font-size: 15px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--card); color: var(--text-primary);
+  }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; flex-wrap: wrap; }
+  .tabs { display: flex; gap: 6px; }
+  .tabs button.on { background: var(--series-1); color: #fff; border-color: var(--series-1); }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 12px; }
+  .chip { font-size: 13px; padding: 3px 10px; border-radius: 999px; background: var(--chip-gray); color: var(--text-secondary); }
+  .zone-h {
+    font-size: 14px; font-weight: 700; margin: 16px 0 8px; color: var(--text-secondary);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .zone-h::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+  .job { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .job:last-child { border-bottom: 0; }
+  .job .body { flex: 1; min-width: 0; }
+  .job .place { font-weight: 700; }
+  .job .meta { font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
+  .type-b {
+    flex: none; font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 8px; margin-top: 2px;
+    background: var(--chip-gray); color: var(--text-secondary);
+  }
+  .type-b.send { background: var(--seq-150); color: var(--text-primary); }
+  .st { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
+  .st-wait { background: var(--chip-gray); color: var(--text-secondary); }
+  .st-assigned { background: var(--series-1); color: #fff; }
+  .st-doing { background: var(--warning); color: #4a3400; }
+  .st-done { background: var(--good); color: #fff; }
+  .st-fail { background: var(--critical); color: #fff; }
+  .st-other { background: var(--chip-gray); color: var(--text-secondary); text-decoration: line-through; }
+  .urgent { color: var(--critical); font-weight: 700; font-size: 12px; }
+  .assign { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+  .assign select { max-width: 240px; font-size: 13px; padding: 6px 8px; }
+  .assign button { font-size: 13px; padding: 6px 10px; }
+  .assign label { font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 4px; }
+  a { color: var(--series-1); }
+  /* modal */
+  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10; }
+  .modal {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 11;
+    width: min(440px, 92vw); max-height: 88vh; overflow: auto;
+  }
+  .modal label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
+  .modal input, .modal select { width: 100%; }
+  .row2 { display: flex; gap: 8px; } .row2 > div { flex: 1; }
+  /* KPI */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .tile .v { font-size: 24px; font-weight: 800; }
+  .tile .l { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+  table.kpi { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.kpi th { text-align: left; color: var(--text-secondary); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  table.kpi td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .bar-wrap { background: var(--chip-gray); border-radius: 4px; height: 14px; min-width: 90px; position: relative; }
+  .bar { background: var(--series-1); height: 100%; border-radius: 4px 4px 4px 4px; }
+  .bar-num { font-size: 12px; font-weight: 700; margin-left: 6px; }
+  .neg { color: var(--critical); font-weight: 700; }
+  .pos { color: var(--good); font-weight: 700; }
+  .muted { color: var(--text-secondary); }
+  .center { text-align: center; padding: 40px 10px; color: var(--text-secondary); }
+  #view-login { max-width: 360px; margin: 60px auto; }
+  .toast {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    background: var(--text-primary); color: var(--surface-1); padding: 10px 18px;
+    border-radius: 999px; font-size: 14px; display: none; z-index: 20;
+  }
+</style>
+</head>
+<body class="viz-root">
+<div class="wrap">
+
+  <!-- login -->
+  <div id="view-login" class="card" style="display:none">
+    <h1>🚚 SSK ศูนย์กระจายงาน</h1>
+    <p class="muted" style="font-size:14px">ใส่รหัส PIN แอดมินเพื่อเข้าใช้งาน</p>
+    <input id="login-pin" type="password" inputmode="numeric" placeholder="PIN แอดมิน" style="width:100%">
+    <button class="primary" style="width:100%;margin-top:10px" onclick="doLogin()">เข้าสู่ระบบ</button>
+    <p id="login-err" style="color:var(--critical);font-size:13px;display:none"></p>
+  </div>
+
+  <!-- app -->
+  <div id="view-app" style="display:none">
+    <div class="topbar">
+      <h1>🚚 SSK ศูนย์กระจายงาน</h1>
+      <div class="tabs">
+        <button id="tab-d" class="on" onclick="showTab('d')">กระจายงาน</button>
+        <button id="tab-k" onclick="showTab('k')">KPI คนรถ</button>
+        <button onclick="logout()" title="ออกจากระบบ">ออก</button>
+      </div>
+    </div>
+
+    <!-- dispatch -->
+    <div id="pane-d">
+      <div class="toolbar">
+        <input type="date" id="f-date" onchange="loadJobs()">
+        <button onclick="genRoutines()">⚙️ สร้างงานประจำ</button>
+        <button onclick="carryOver()">⏭ ยกยอดงานค้างเมื่อวาน</button>
+        <button class="primary" onclick="openModal()">＋ เพิ่มงาน</button>
+        <button onclick="loadJobs()">⟳</button>
+      </div>
+      <div class="chips" id="sum-chips"></div>
+      <div id="board" class="card"><div class="center">กำลังโหลด…</div></div>
+    </div>
+
+    <!-- kpi -->
+    <div id="pane-k" style="display:none">
+      <div class="toolbar">
+        <input type="date" id="k-from"> <span class="muted">ถึง</span> <input type="date" id="k-to">
+        <button onclick="kpiPreset(0)">วันนี้</button>
+        <button onclick="kpiPreset(6)">7 วัน</button>
+        <button onclick="kpiPreset(29)">30 วัน</button>
+        <button class="primary" onclick="loadKpi()">ดู KPI</button>
+      </div>
+      <div class="tiles" id="k-tiles"></div>
+      <div class="card" style="overflow-x:auto">
+        <h2>รายคัน — งานสำเร็จ (จำนวนงานที่ปิดได้ในช่วงที่เลือก)</h2>
+        <table class="kpi" id="k-table"></table>
+        <p class="muted" style="font-size:12px">ทันเวลา = ปิดงานภายในช่วงเวลาที่กำหนด (เช้า ≤ 12:00 / บ่าย ≤ 18:00 / ฟิคเวลา +60 นาที) · รับงาน = จ่ายงาน→คนขับกดรับ · จบงาน = กดรับ→ปิดงาน</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- add job modal -->
+<div class="modal-bg" id="modal-bg" onclick="closeModal()"></div>
+<div class="modal card" id="modal" style="display:none">
+  <h2 style="color:var(--text-primary);font-size:17px">เพิ่มงานใหม่</h2>
+  <label>ประเภท</label>
+  <select id="m-type"><option>รับของ</option><option>ส่งของ</option></select>
+  <label>สถานที่ *</label>
+  <input id="m-place" list="places-dl" placeholder="พิมพ์ชื่อสถานที่" oninput="placePick()">
+  <datalist id="places-dl"></datalist>
+  <label>สาย / โซน</label>
+  <select id="m-zone"></select>
+  <label>รายละเอียด (เช่น เบิกอะไหล่เคส INS-xxxx)</label>
+  <input id="m-detail">
+  <div class="row2">
+    <div><label>ช่วงเวลา</label>
+      <select id="m-window"><option value="">ไม่ฟิคเวลา</option><option>เช้า</option><option>บ่าย</option><option>ฟิคเวลา</option></select>
+    </div>
+    <div><label>เวลา (ถ้าฟิค)</label><input id="m-time" placeholder="เช่น 14:00"></div>
+  </div>
+  <label style="display:flex;align-items:center;gap:6px;margin-top:12px">
+    <input type="checkbox" id="m-urgent" style="width:auto"> งานด่วน ⚡
+  </label>
+  <label>จ่ายให้คนขับเลย (ไม่เลือก = รอจ่าย)</label>
+  <select id="m-driver"><option value="">— รอจ่าย —</option></select>
+  <div style="display:flex;gap:8px;margin-top:14px">
+    <button style="flex:1" onclick="closeModal()">ยกเลิก</button>
+    <button class="primary" style="flex:2" onclick="createJob()">บันทึกงาน</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+var API = 'https://script.google.com/macros/s/AKfycbySRow3Q_8t8kFhUjMIuVWJzBe3FeRkRetlU2f4RINkVBEhvrxTEs9eYv0cj9n_moQi/exec';
+var pin = localStorage.getItem('sskAdminPin') || '';
+var M = { drivers: [], zones: [], places: [], notifyReady: false };
+var JOBS = [];
+
+function api(o) {
+  o.pin = pin;
+  return fetch(API, { method: 'POST', body: JSON.stringify(o) }).then(function (r) { return r.json(); });
+}
+function toast(m) {
+  var t = document.getElementById('toast');
+  t.textContent = m; t.style.display = 'block';
+  clearTimeout(t._h); t._h = setTimeout(function () { t.style.display = 'none'; }, 2600);
+}
+function todayStr(off) {
+  var d = new Date(); d.setDate(d.getDate() + (off || 0));
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+/* ---- auth ---- */
+function boot() {
+  if (!pin) { show('login'); return; }
+  api({ action: 'masters' }).then(function (r) {
+    if (!r.ok) { show('login'); return; }
+    M = r; show('app'); initApp();
+  }).catch(function () { show('login'); });
+}
+function doLogin() {
+  pin = document.getElementById('login-pin').value.trim();
+  api({ action: 'masters' }).then(function (r) {
+    if (!r.ok) {
+      var e = document.getElementById('login-err');
+      e.textContent = r.message || 'เข้าไม่ได้'; e.style.display = 'block';
+      return;
+    }
+    localStorage.setItem('sskAdminPin', pin);
+    M = r; show('app'); initApp();
+  });
+}
+function logout() { localStorage.removeItem('sskAdminPin'); location.reload(); }
+function show(v) {
+  document.getElementById('view-login').style.display = v === 'login' ? 'block' : 'none';
+  document.getElementById('view-app').style.display = v === 'app' ? 'block' : 'none';
+}
+function showTab(t) {
+  document.getElementById('pane-d').style.display = t === 'd' ? 'block' : 'none';
+  document.getElementById('pane-k').style.display = t === 'k' ? 'block' : 'none';
+  document.getElementById('tab-d').className = t === 'd' ? 'on' : '';
+  document.getElementById('tab-k').className = t === 'k' ? 'on' : '';
+}
+
+/* ---- init ---- */
+function initApp() {
+  document.getElementById('f-date').value = todayStr();
+  document.getElementById('k-from').value = todayStr(-6);
+  document.getElementById('k-to').value = todayStr();
+  var dl = document.getElementById('places-dl');
+  dl.innerHTML = M.places.map(function (p) { return '<option value="' + esc(p.name) + '">'; }).join('');
+  var zs = document.getElementById('m-zone');
+  zs.innerHTML = '<option value="">— เลือกโซน —</option>' + M.zones.map(function (z) { return '<option>' + esc(z) + '</option>'; }).join('');
+  loadJobs();
+}
+
+/* ---- dispatch board ---- */
+function loadJobs() {
+  var d = document.getElementById('f-date').value;
+  document.getElementById('board').innerHTML = '<div class="center">กำลังโหลด…</div>';
+  api({ action: 'jobs', date: d }).then(function (r) {
+    if (!r.ok) return toast(r.message);
+    JOBS = r.jobs;
+    renderBoard();
+  });
+}
+function openCount(driverId) {
+  return JOBS.filter(function (j) {
+    return j.driverId === driverId && (j.status === 'จ่ายแล้ว' || j.status === 'กำลังส่ง' || j.status === 'รอจ่าย');
+  }).length;
+}
+function driverOptions(job) {
+  var list = M.drivers.filter(function (d) { return d.active !== false; }).map(function (d) {
+    var match = job.zone && String(d.zones || '').indexOf(job.zone) >= 0;
+    return { d: d, match: match, open: openCount(d.id) };
+  });
+  list.sort(function (a, b) {
+    if (a.match !== b.match) return a.match ? -1 : 1;
+    return a.open - b.open;
+  });
+  return list.map(function (x, i) {
+    var star = x.match ? '⭐ ' : '';
+    var line = x.d.hasLine ? '' : ' (ยังไม่ผูกไลน์)';
+    var sel = job.driverId === x.d.id ? ' selected' : '';
+    return '<option value="' + esc(x.d.id) + '"' + sel + '>' + star + esc(x.d.name) + ' · งานค้าง ' + x.open + line + '</option>';
+  }).join('');
+}
+function stChip(s) {
+  var map = { 'รอจ่าย': 'st-wait', 'จ่ายแล้ว': 'st-assigned', 'กำลังส่ง': 'st-doing', 'ส่งแล้ว': 'st-done', 'ไม่สำเร็จ': 'st-fail' };
+  var icon = { 'ส่งแล้ว': '✓ ', 'ไม่สำเร็จ': '✕ ', 'กำลังส่ง': '🚚 ' }[s] || '';
+  return '<span class="st ' + (map[s] || 'st-other') + '">' + icon + esc(s) + '</span>';
+}
+function renderBoard() {
+  var b = document.getElementById('board');
+  var c = { total: 0 };
+  JOBS.forEach(function (j) { c.total++; c[j.status] = (c[j.status] || 0) + 1; });
+  document.getElementById('sum-chips').innerHTML =
+    '<span class="chip">ทั้งหมด ' + c.total + '</span>' +
+    ['รอจ่าย', 'จ่ายแล้ว', 'กำลังส่ง', 'ส่งแล้ว', 'ไม่สำเร็จ', 'ยกยอด'].map(function (s) {
+      return c[s] ? '<span class="chip">' + s + ' ' + c[s] + '</span>' : '';
+    }).join('');
+
+  if (!JOBS.length) { b.innerHTML = '<div class="center">ยังไม่มีงานของวันนี้ — กด "สร้างงานประจำ" หรือ "＋ เพิ่มงาน"</div>'; return; }
+
+  var zones = M.zones.slice();
+  var seen = {};
+  JOBS.forEach(function (j) { var z = j.zone || 'ไม่ระบุโซน'; if (zones.indexOf(z) < 0 && !seen[z]) { zones.push(z); seen[z] = 1; } });
+
+  var html = '';
+  zones.forEach(function (z) {
+    var js = JOBS.filter(function (j) { return (j.zone || 'ไม่ระบุโซน') === z; });
+    if (!js.length) return;
+    js.sort(function (a, b) { return (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0); });
+    html += '<div class="zone-h">🛣 ' + esc(z) + ' (' + js.length + ')</div>';
+    js.forEach(function (j) {
+      var dname = (M.drivers.filter(function (d) { return d.id === j.driverId; })[0] || {}).name || '';
+      var closed = (j.status === 'ส่งแล้ว' || j.status === 'ยกเลิก' || j.status === 'ยกยอด');
+      html += '<div class="job">' +
+        '<div class="type-b' + (j.type === 'ส่งของ' ? ' send' : '') + '">' + esc(j.type || '') + '</div>' +
+        '<div class="body">' +
+        '<div class="place">' + esc(j.place) + (j.urgent ? ' <span class="urgent">⚡ด่วน</span>' : '') + '</div>' +
+        (j.detail ? '<div class="meta">' + esc(j.detail) + '</div>' : '') +
+        '<div class="meta">' + stChip(j.status) +
+        (dname ? ' <b>' + esc(dname) + '</b>' : '') +
+        (j.window ? ' · ' + esc(j.window) : '') + (j.time ? ' ' + esc(j.time) : '') +
+        (j.completedAt ? ' · ปิดงาน ' + esc(j.completedAt.slice(11, 16)) : '') +
+        (j.photoUrl ? ' · <a href="' + esc(j.photoUrl) + '" target="_blank">📷 รูป</a>' : '') +
+        (j.failReason ? ' · <span class="neg">เหตุผล: ' + esc(j.failReason) + '</span>' : '') +
+        '</div>' +
+        (!closed ?
+          '<div class="assign">' +
+          '<select id="sel-' + j.id + '">' + (j.driverId ? '' : '<option value="">— เลือกคนขับ —</option>') + driverOptions(j) + '</select>' +
+          '<button class="primary" onclick="assign(\'' + j.id + '\')">' + (j.driverId ? 'เปลี่ยน' : 'จ่ายงาน') + '</button>' +
+          '<label><input type="checkbox" id="ntf-' + j.id + '" checked style="width:auto"> แจ้ง LINE</label>' +
+          '<button class="danger" onclick="cancelJob(\'' + j.id + '\')">ยกเลิก</button>' +
+          '</div>' : '') +
+        '</div></div>';
+    });
+  });
+  b.innerHTML = html;
+}
+function assign(jobId) {
+  var driverId = document.getElementById('sel-' + jobId).value;
+  if (!driverId) return toast('เลือกคนขับก่อน');
+  var notify = document.getElementById('ntf-' + jobId).checked;
+  api({ action: 'assign', jobId: jobId, driverId: driverId, notify: notify }).then(function (r) {
+    if (!r.ok) return toast(r.message);
+    toast(r.notified ? 'จ่ายงานแล้ว + แจ้ง LINE ✓' : 'จ่ายงานแล้ว' + (notify && !M.notifyReady ? ' (ยังไม่ได้ตั้ง LINE token)' : ''));
+    loadJobs();
+  });
+}
+function cancelJob(jobId) {
+  if (!confirm('ยกเลิกงานนี้?')) return;
+  api({ action: 'cancelJob', jobId: jobId }).then(function (r) { r.ok ? loadJobs() : toast(r.message); });
+}
+function genRoutines() {
+  var d = document.getElementById('f-date').value;
+  api({ action: 'genRoutines', date: d }).then(function (r) {
+    if (!r.ok) return toast(r.message);
+    toast('สร้างงานประจำ ' + r.created + ' งาน' + (r.noDriver ? ' (' + r.noDriver + ' งานไม่มีคนขับ ต้องจ่ายเอง)' : ''));
+    loadJobs();
+  });
+}
+function carryOver() {
+  var to = document.getElementById('f-date').value;
+  var from = new Date(to + 'T00:00:00'); from.setDate(from.getDate() - 1);
+  var f = from.getFullYear() + '-' + String(from.getMonth() + 1).padStart(2, '0') + '-' + String(from.getDate()).padStart(2, '0');
+  if (!confirm('ยกงานที่ยังไม่จบของ ' + f + ' มาที่ ' + to + '?')) return;
+  api({ action: 'carryOver', fromDate: f, toDate: to }).then(function (r) {
+    if (!r.ok) return toast(r.message);
+    toast('ยกยอด ' + r.moved + ' งาน'); loadJobs();
+  });
+}
+
+/* ---- add job ---- */
+function openModal() {
+  var ds = document.getElementById('m-driver');
+  ds.innerHTML = '<option value="">— รอจ่าย —</option>' + M.drivers.map(function (d) {
+    return '<option value="' + esc(d.id) + '">' + esc(d.name) + '</option>';
+  }).join('');
+  document.getElementById('modal').style.display = 'block';
+  document.getElementById('modal-bg').style.display = 'block';
+}
+function closeModal() {
+  document.getElementById('modal').style.display = 'none';
+  document.getElementById('modal-bg').style.display = 'none';
+}
+function placePick() {
+  var v = document.getElementById('m-place').value.trim();
+  var p = M.places.filter(function (x) { return x.name === v; })[0];
+  if (p) {
+    if (p.zone) document.getElementById('m-zone').value = p.zone;
+    if (p.window) document.getElementById('m-window').value = /เช้า|บ่าย|ฟิค/.test(p.window) ? (p.window.indexOf('เช้า') >= 0 ? 'เช้า' : p.window.indexOf('ฟิค') >= 0 ? 'ฟิคเวลา' : 'บ่าย') : '';
+  }
+}
+function createJob() {
+  var job = {
+    date: document.getElementById('f-date').value,
+    type: document.getElementById('m-type').value,
+    place: document.getElementById('m-place').value.trim(),
+    zone: document.getElementById('m-zone').value,
+    detail: document.getElementById('m-detail').value.trim(),
+    window: document.getElementById('m-window').value,
+    time: document.getElementById('m-time').value.trim(),
+    urgent: document.getElementById('m-urgent').checked,
+    driverId: document.getElementById('m-driver').value,
+    notify: true
+  };
+  if (!job.place) return toast('ใส่ชื่อสถานที่ก่อน');
+  api({ action: 'createJob', job: job }).then(function (r) {
+    if (!r.ok) return toast(r.message);
+    closeModal();
+    ['m-place', 'm-detail', 'm-time'].forEach(function (id) { document.getElementById(id).value = ''; });
+    document.getElementById('m-urgent').checked = false;
+    toast('เพิ่มงานแล้ว' + (r.notified ? ' + แจ้ง LINE ✓' : ''));
+    loadJobs();
+  });
+}
+
+/* ---- KPI ---- */
+function kpiPreset(days) {
+  document.getElementById('k-from').value = todayStr(-days);
+  document.getElementById('k-to').value = todayStr();
+  loadKpi();
+}
+function loadKpi() {
+  var f = document.getElementById('k-from').value, t = document.getElementById('k-to').value;
+  document.getElementById('k-table').innerHTML = '<tr><td class="center">กำลังคำนวณ…</td></tr>';
+  api({ action: 'kpi', from: f, to: t }).then(function (r) {
+    if (!r.ok) return toast(r.message);
+    var ds = r.drivers;
+    var tot = { done: 0, failed: 0, carried: 0, onT: 0, onTBase: 0 };
+    ds.forEach(function (d) {
+      tot.done += d.done; tot.failed += d.failed; tot.carried += d.carried;
+      if (d.onTimePct != null) { tot.onT += d.onTimePct * d.done; tot.onTBase += d.done; }
+    });
+    document.getElementById('k-tiles').innerHTML =
+      tile(tot.done, 'งานสำเร็จรวม', '') +
+      tile(tot.failed, '✕ งานพลาด', tot.failed ? 'neg' : '') +
+      tile(tot.carried, 'ยกยอดข้ามวัน', '') +
+      tile(tot.onTBase ? Math.round(tot.onT / tot.onTBase) + '%' : '—', 'ส่งทันเวลา', 'pos');
+
+    var max = Math.max.apply(null, ds.map(function (d) { return d.done; }).concat([1]));
+    var h = '<tr><th>คนขับ</th><th style="width:38%">งานสำเร็จ</th><th>เฉลี่ย/วัน</th><th>✕ พลาด</th><th>ยกยอด</th><th>ทันเวลา</th><th>รับงาน</th><th>จบงาน</th></tr>';
+    ds.forEach(function (d) {
+      h += '<tr><td><b>' + esc(d.name) + '</b></td>' +
+        '<td><div style="display:flex;align-items:center"><div class="bar-wrap" style="flex:1"><div class="bar" style="width:' + Math.round(d.done / max * 100) + '%"></div></div><span class="bar-num">' + d.done + '</span></div></td>' +
+        '<td>' + d.donePerDay + '</td>' +
+        '<td class="' + (d.failed ? 'neg' : 'muted') + '">' + (d.failed ? '✕ ' + d.failed : '0') + '</td>' +
+        '<td class="muted">' + d.carried + '</td>' +
+        '<td>' + (d.onTimePct == null ? '<span class="muted">—</span>' : (d.onTimePct >= 80 ? '<span class="pos">✓ ' : '<span class="neg">') + d.onTimePct + '%</span>') + '</td>' +
+        '<td class="muted">' + (d.avgAcceptMin == null ? '—' : d.avgAcceptMin + ' นาที') + '</td>' +
+        '<td class="muted">' + (d.avgWorkMin == null ? '—' : d.avgWorkMin + ' นาที') + '</td></tr>';
+    });
+    if (!ds.length) h += '<tr><td colspan="8" class="center">ไม่มีข้อมูลในช่วงนี้</td></tr>';
+    document.getElementById('k-table').innerHTML = h;
+  });
+}
+function tile(v, l, cls) {
+  return '<div class="tile"><div class="v ' + (cls || '') + '">' + v + '</div><div class="l">' + l + '</div></div>';
+}
+
+boot();
+</script>
+</body>
+</html>
