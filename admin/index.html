@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SSK ศูนย์กระจายงาน</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
   .viz-root, :root {
     --surface-1: #fcfcfb;
@@ -138,6 +139,7 @@
       <h1>🚚 SSK ศูนย์กระจายงาน</h1>
       <div class="tabs">
         <button id="tab-d" class="on" onclick="showTab('d')">กระจายงาน</button>
+        <button id="tab-m" onclick="showTab('m')">🗺 แผนที่</button>
         <button id="tab-k" onclick="showTab('k')">KPI คนรถ</button>
         <button onclick="logout()" title="ออกจากระบบ">ออก</button>
       </div>
@@ -154,6 +156,22 @@
       </div>
       <div class="chips" id="sum-chips"></div>
       <div id="board" class="card"><div class="center">กำลังโหลด…</div></div>
+    </div>
+
+    <!-- map -->
+    <div id="pane-m" style="display:none">
+      <div class="toolbar">
+        <input type="date" id="m-date" onchange="loadTrack()">
+        <button onclick="loadTrack()">⟳ อัปเดต</button>
+        <label style="font-size:13px;color:var(--text-secondary);display:flex;align-items:center;gap:5px">
+          <input type="checkbox" id="m-auto" checked style="width:auto"> รีเฟรชอัตโนมัติทุก 45 วิ
+        </label>
+      </div>
+      <div class="card" style="padding:0;overflow:hidden">
+        <div id="map" style="height:56vh;min-height:340px"></div>
+      </div>
+      <div class="card" id="m-legend"><div class="center">กำลังโหลด…</div></div>
+      <p class="muted" style="font-size:12px">📍 ตำแหน่งอัปเดตเมื่อคนขับเปิดหน้า "งานของฉัน" ค้างไว้ (ทุก 2 นาที) และทุกครั้งที่กดรับ/ปิดงาน · จุดที่ตำแหน่งเก่ากว่า 15 นาทีจะเป็นสีเทา · เส้นทาง = จุดที่วิ่งมาแล้ววันนี้</p>
     </div>
 
     <!-- kpi -->
@@ -254,10 +272,11 @@ function show(v) {
   document.getElementById('view-app').style.display = v === 'app' ? 'block' : 'none';
 }
 function showTab(t) {
-  document.getElementById('pane-d').style.display = t === 'd' ? 'block' : 'none';
-  document.getElementById('pane-k').style.display = t === 'k' ? 'block' : 'none';
-  document.getElementById('tab-d').className = t === 'd' ? 'on' : '';
-  document.getElementById('tab-k').className = t === 'k' ? 'on' : '';
+  ['d', 'm', 'k'].forEach(function (x) {
+    document.getElementById('pane-' + x).style.display = t === x ? 'block' : 'none';
+    document.getElementById('tab-' + x).className = t === x ? 'on' : '';
+  });
+  if (t === 'm') initMapTab();
 }
 
 /* ---- init ---- */
@@ -478,7 +497,92 @@ function tile(v, l, cls) {
   return '<div class="tile"><div class="v ' + (cls || '') + '">' + v + '</div><div class="l">' + l + '</div></div>';
 }
 
+/* ---- แผนที่สด (Leaflet + OpenStreetMap, ลิงก์ออก Google Maps) ---- */
+var MAP = null, MAPLAYER = null, MAPTIMER = null;
+// สีประจำคัน — ชุดสีปลอดตาบอดสี เรียงลำดับตายตัว
+var DCOLORS = ['#2a78d6', '#1baf7a', '#eda100', '#008300', '#4a3aa7', '#e34948', '#e87ba4', '#eb6834'];
+function dColor(driverId) {
+  var i = M.drivers.findIndex(function (d) { return d.id === driverId; });
+  return DCOLORS[(i < 0 ? 0 : i) % DCOLORS.length];
+}
+function initMapTab() {
+  if (!MAP) {
+    document.getElementById('m-date').value = todayStr();
+    MAP = L.map('map').setView([13.79, 100.55], 10); // กทม.-ปทุม
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap', maxZoom: 19
+    }).addTo(MAP);
+    MAPLAYER = L.layerGroup().addTo(MAP);
+  }
+  loadTrack();
+  clearInterval(MAPTIMER);
+  MAPTIMER = setInterval(function () {
+    if (document.getElementById('pane-m').style.display !== 'none' &&
+        document.getElementById('m-auto').checked &&
+        document.getElementById('m-date').value === todayStr()) loadTrack(true);
+  }, 45000);
+}
+function loadTrack(silent) {
+  var date = document.getElementById('m-date').value || todayStr();
+  api({ action: 'track', date: date }).then(function (r) {
+    if (!r.ok) return toast(r.message);
+    MAPLAYER.clearLayers();
+    var bounds = [];
+    var legend = '';
+    var nowMs = Date.now();
+
+    r.latest.forEach(function (d) {
+      var color = dColor(d.id);
+      var pts = (r.tracks[d.id] || []).filter(function (p) { return p.lat && p.lng; });
+
+      // เส้นทางวันนี้
+      if (pts.length > 1) {
+        L.polyline(pts.map(function (p) { return [p.lat, p.lng]; }),
+          { color: color, weight: 3, opacity: .75 }).addTo(MAPLAYER);
+      }
+      // จุดปิดงาน ✓
+      pts.filter(function (p) { return p.event === 'done'; }).forEach(function (p) {
+        L.circleMarker([p.lat, p.lng], { radius: 5, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 })
+          .bindTooltip('✓ ปิดงาน ' + p.ts).addTo(MAPLAYER);
+        bounds.push([p.lat, p.lng]);
+      });
+      // ตำแหน่งล่าสุด
+      var stale = true, ago = '';
+      if (d.locAt) {
+        var mins = Math.round((nowMs - new Date(d.locAt.replace(' ', 'T')).getTime()) / 60000);
+        stale = mins > 15;
+        ago = mins <= 1 ? 'เมื่อกี้' : mins + ' นาทีที่แล้ว';
+      }
+      if (d.lat && d.lng) {
+        var mk = L.marker([d.lat, d.lng], {
+          icon: L.divIcon({
+            className: '',
+            html: '<div style="background:' + (stale ? '#9ca3af' : color) + ';color:#fff;font-weight:800;font-size:11px;' +
+              'padding:4px 8px;border-radius:999px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);white-space:nowrap">🚚 ' +
+              esc(d.name.replace(/\s*\(.*\)/, '')) + '</div>',
+            iconAnchor: [30, 14]
+          })
+        }).addTo(MAPLAYER);
+        mk.bindPopup('<b>' + esc(d.name) + '</b>' + (d.fullname ? '<br>' + esc(d.fullname) : '') +
+          '<br>อัปเดต: ' + (ago || '—') +
+          '<br><a href="https://www.google.com/maps?q=' + d.lat + ',' + d.lng + '" target="_blank">เปิดใน Google Maps 🧭</a>');
+        bounds.push([d.lat, d.lng]);
+      }
+      legend += '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;font-size:13px">' +
+        '<span style="width:14px;height:14px;border-radius:50%;background:' + color + ';flex:none;border:2px solid #fff;box-shadow:0 0 0 1px var(--line)"></span>' +
+        '<b>' + esc(d.name) + '</b>' +
+        '<span class="muted">' + (d.locAt ? (stale ? '⚪ ' : '🟢 ') + 'อัปเดต ' + ago : '— ยังไม่มีตำแหน่ง') + '</span>' +
+        (pts.length ? '<span class="muted">· ' + pts.length + ' จุดวันนี้</span>' : '') +
+        (d.lat && d.lng ? '<a style="margin-left:auto" href="https://www.google.com/maps?q=' + d.lat + ',' + d.lng + '" target="_blank">Google Maps</a>' : '') +
+        '</div>';
+    });
+    document.getElementById('m-legend').innerHTML = legend || '<div class="center">ยังไม่มีข้อมูลตำแหน่ง</div>';
+    if (bounds.length && !silent) MAP.fitBounds(bounds, { padding: [40, 40], maxZoom: 14 });
+  });
+}
+
 boot();
 </script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 </body>
 </html>
