@@ -206,6 +206,8 @@
   <select id="m-zone"></select>
   <label>รายละเอียด (เช่น เบิกอะไหล่เคส INS-xxxx)</label>
   <input id="m-detail">
+  <label>เบอร์โทรร้าน/ผู้ติดต่อ</label>
+  <input id="m-phone" type="tel" placeholder="เช่น 0812345678">
   <div class="row2">
     <div><label>ช่วงเวลา</label>
       <select id="m-window"><option value="">ไม่ฟิคเวลา</option><option>เช้า</option><option>บ่าย</option><option>ฟิคเวลา</option></select>
@@ -440,6 +442,7 @@ function createJob() {
     window: document.getElementById('m-window').value,
     time: document.getElementById('m-time').value.trim(),
     urgent: document.getElementById('m-urgent').checked,
+    phone: document.getElementById('m-phone').value.trim(),
     driverId: document.getElementById('m-driver').value,
     notify: true
   };
