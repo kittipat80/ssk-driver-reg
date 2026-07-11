@@ -127,7 +127,8 @@ function load() {
     if (!jobs.length) h = '<div class="card center">🎉 ยังไม่มีงานเข้ามาตอนนี้</div>';
     jobs.forEach(function (j) {
       h += '<div class="card">' +
-        '<div><span class="type' + (j.type === 'ส่งของ' ? ' send' : '') + '">' + esc(j.type) + '</span> ' +
+        '<div>' + (j.seq ? '<span class="type" style="background:#101828;color:#fff;font-weight:800">จุดที่ ' + esc(j.seq) + '</span> ' : '') +
+        '<span class="type' + (j.type === 'ส่งของ' ? ' send' : '') + '">' + esc(j.type) + '</span> ' +
         (j.urgent ? '<span class="urgent">⚡ด่วน</span> ' : '') + stBadge(j.status) +
         (j.date !== '' && j.date !== undefined && j.date !== null && j.date !== todayISO() ? ' <span class="sub">(งานค้างวันที่ ' + esc(j.date) + ')</span>' : '') +
         '</div>' +
