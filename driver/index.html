@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>งานของฉัน — SSK</title>
+<style>
+  :root {
+    --green: #06C755; --dark: #1f2937; --muted: #6b7280; --bg: #f3f4f6; --card: #fff;
+    --red: #d03b3b; --blue: #2a78d6; --warn: #b45309;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--dark); font-family: -apple-system, "Noto Sans Thai", "Sukhumvit Set", Prompt, sans-serif; }
+  .wrap { max-width: 480px; margin: 0 auto; padding: 14px; }
+  .card { background: var(--card); border-radius: 14px; padding: 14px 16px; box-shadow: 0 1px 4px rgba(0,0,0,.08); margin-bottom: 12px; }
+  h1 { font-size: 18px; margin: 0; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .center { text-align: center; padding: 40px 16px; color: var(--muted); }
+  .spinner { width: 34px; height: 34px; margin: 0 auto 10px; border-radius: 50%; border: 4px solid #e5e7eb; border-top-color: var(--green); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .place { font-weight: 700; font-size: 16px; }
+  .meta { font-size: 13px; color: var(--muted); margin-top: 3px; }
+  .type { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 8px; background: #eef2f6; color: var(--muted); }
+  .type.send { background: #dbeafe; color: #1e40af; }
+  .urgent { color: var(--red); font-weight: 800; font-size: 13px; }
+  .st { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
+  .st-assigned { background: var(--blue); color: #fff; }
+  .st-doing { background: #fef3c7; color: var(--warn); }
+  .st-done { background: #dcfce7; color: #15803d; }
+  .st-fail { background: #fee2e2; color: var(--red); }
+  .btns { display: flex; gap: 8px; margin-top: 12px; }
+  button { flex: 1; padding: 12px; font-size: 15px; font-weight: 700; border: 0; border-radius: 10px; color: #fff; background: var(--green); }
+  button.gray { background: #9ca3af; }
+  button.blue { background: var(--blue); }
+  button.red { background: #fff; color: var(--red); border: 1.5px solid var(--red); }
+  button:disabled { opacity: .55; }
+  .refresh { width: 100%; background: #fff; color: var(--dark); border: 1px solid #d1d5db; font-weight: 600; }
+  .done-mark { font-size: 13px; font-weight: 700; color: #15803d; }
+  a { color: var(--blue); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="page-loading" class="card center"><div class="spinner"></div>กำลังโหลด…</div>
+  <div id="page-fatal" class="card center" style="display:none">⚠️ <span id="fatal-msg"></span></div>
+  <div id="page-main" style="display:none">
+    <div class="card head">
+      <div>
+        <h1 id="h-name">งานของฉัน</h1>
+        <div class="sub" id="h-sub"></div>
+      </div>
+      <div style="font-size:30px">🚚</div>
+    </div>
+    <div id="list"></div>
+    <button class="refresh" onclick="load()">⟳ รีเฟรชรายการงาน</button>
+  </div>
+</div>
+
+<input type="file" id="cam" accept="image/*" capture="environment" style="display:none">
+
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script>
+var API = 'https://script.google.com/macros/s/AKfycbySRow3Q_8t8kFhUjMIuVWJzBe3FeRkRetlU2f4RINkVBEhvrxTEs9eYv0cj9n_moQi/exec';
+var profile = null, pendingJob = null;
+
+function api(o) {
+  return fetch(API, { method: 'POST', body: JSON.stringify(o) }).then(function (r) { return r.json(); });
+}
+function show(id) {
+  ['page-loading', 'page-fatal', 'page-main'].forEach(function (p) {
+    document.getElementById(p).style.display = p === id ? 'block' : 'none';
+  });
+}
+function fatal(m) { document.getElementById('fatal-msg').textContent = m; show('page-fatal'); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+var stage = 'โหลดหน้าเว็บ';
+setTimeout(function () {
+  if (document.getElementById('page-loading').style.display !== 'none')
+    fatal('ค้างที่ "' + stage + '" — ปิดแล้วเปิดใหม่ หรือแจ้งแอดมิน');
+}, 15000);
+
+(function init() {
+  try {
+    if (typeof liff === 'undefined') return fatal('โหลด LINE SDK ไม่สำเร็จ');
+    stage = 'ขอค่าตั้งต้นจากระบบ';
+    api({ action: 'config' }).then(function (c) {
+      if (!c.driverLiffId) return fatal('แอดมินยังไม่ได้ตั้งค่า DRIVER_LIFF_ID ใน Code.gs');
+      stage = 'เชื่อมต่อ LIFF';
+      liff.init({ liffId: c.driverLiffId }).then(function () {
+        if (!liff.isLoggedIn()) { stage = 'พาไป login'; liff.login(); return; }
+        stage = 'ดึงโปรไฟล์';
+        liff.getProfile().then(function (p) { profile = p; load(); });
+      }).catch(function (e) { fatal('เชื่อม LINE ไม่สำเร็จ: ' + e.message); });
+    }).catch(function (e) { fatal('ติดต่อระบบไม่ได้: ' + e.message); });
+  } catch (e) { fatal(e.message); }
+})();
+
+function load() {
+  stage = 'โหลดรายการงาน';
+  api({ action: 'myJobs', userId: profile.userId }).then(function (r) {
+    if (!r.ok) return fatal(r.message);
+    document.getElementById('h-name').textContent = r.driver.name + (r.driver.fullname ? ' · ' + r.driver.fullname : '');
+    var jobs = r.jobs;
+    var open = jobs.filter(function (j) { return j.status === 'จ่ายแล้ว' || j.status === 'กำลังส่ง'; }).length;
+    document.getElementById('h-sub').textContent = 'วันนี้ ' + r.today + ' · ค้างอยู่ ' + open + ' งาน';
+    var h = '';
+    if (!jobs.length) h = '<div class="card center">🎉 ยังไม่มีงานเข้ามาตอนนี้</div>';
+    jobs.forEach(function (j) {
+      h += '<div class="card">' +
+        '<div><span class="type' + (j.type === 'ส่งของ' ? ' send' : '') + '">' + esc(j.type) + '</span> ' +
+        (j.urgent ? '<span class="urgent">⚡ด่วน</span> ' : '') + stBadge(j.status) +
+        (j.date !== '' && j.date !== undefined && j.date !== null && j.date !== todayISO() ? ' <span class="sub">(งานค้างวันที่ ' + esc(j.date) + ')</span>' : '') +
+        '</div>' +
+        '<div class="place" style="margin-top:6px">' + esc(j.place) + '</div>' +
+        (j.detail ? '<div class="meta">' + esc(j.detail) + '</div>' : '') +
+        ((j.window || j.time) ? '<div class="meta">🕐 ' + esc(j.window || '') + ' ' + esc(j.time || '') + '</div>' : '') +
+        (j.phone ? '<div class="meta">📞 <a href="tel:' + esc(j.phone) + '">' + esc(j.phone) + '</a></div>' : '') +
+        actionBtns(j) +
+        '</div>';
+    });
+    document.getElementById('list').innerHTML = h;
+    show('page-main');
+  });
+}
+function todayISO() {
+  var d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function stBadge(s) {
+  var m = { 'จ่ายแล้ว': ['st-assigned', 'งานใหม่'], 'กำลังส่ง': ['st-doing', '🚚 กำลังทำ'], 'ส่งแล้ว': ['st-done', '✓ ส่งแล้ว'], 'ไม่สำเร็จ': ['st-fail', '✕ ไม่สำเร็จ'] };
+  var x = m[s] || ['st-doing', s];
+  return '<span class="st ' + x[0] + '">' + x[1] + '</span>';
+}
+function actionBtns(j) {
+  if (j.status === 'จ่ายแล้ว') {
+    return '<div class="btns"><button class="blue" onclick="accept(\'' + j.id + '\', this)">👍 รับงาน</button></div>';
+  }
+  if (j.status === 'กำลังส่ง') {
+    return '<div class="btns">' +
+      '<button onclick="startComplete(\'' + j.id + '\')">📷 ส่งสำเร็จ</button>' +
+      '<button class="red" onclick="failJob(\'' + j.id + '\')" style="flex:.6">ส่งไม่ได้</button></div>';
+  }
+  if (j.status === 'ส่งแล้ว') {
+    return '<div style="margin-top:8px" class="done-mark">✓ ปิดงาน ' + esc((j.completedAt || '').slice(11, 16)) +
+      (j.photoUrl ? ' · <a href="' + esc(j.photoUrl) + '" target="_blank">ดูรูป</a>' : '') + '</div>';
+  }
+  return '';
+}
+function accept(id, btn) {
+  btn.disabled = true; btn.textContent = 'กำลังบันทึก…';
+  api({ action: 'accept', userId: profile.userId, jobId: id }).then(function (r) {
+    if (!r.ok) { alert(r.message); btn.disabled = false; return; }
+    load();
+  });
+}
+function startComplete(id) {
+  pendingJob = id;
+  document.getElementById('cam').value = '';
+  document.getElementById('cam').click();
+}
+document.getElementById('cam').addEventListener('change', function () {
+  var f = this.files[0];
+  if (!f) { // ไม่ถ่ายรูปก็ปิดงานได้
+    if (confirm('ปิดงานโดยไม่แนบรูป?')) sendComplete('');
+    return;
+  }
+  compress(f, function (b64) { sendComplete(b64); });
+});
+function compress(file, cb) {
+  var img = new Image();
+  img.onload = function () {
+    var max = 1280;
+    var w = img.width, h = img.height;
+    if (w > max || h > max) { var k = Math.min(max / w, max / h); w = Math.round(w * k); h = Math.round(h * k); }
+    var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    cv.getContext('2d').drawImage(img, 0, 0, w, h);
+    var dataUrl = cv.toDataURL('image/jpeg', 0.72);
+    cb(dataUrl.split(',')[1]);
+  };
+  img.onerror = function () { cb(''); };
+  img.src = URL.createObjectURL(file);
+}
+function sendComplete(b64) {
+  var id = pendingJob;
+  if (!id) return;
+  var list = document.getElementById('list');
+  list.style.opacity = .5;
+  api({ action: 'complete', userId: profile.userId, jobId: id, photo: b64 }).then(function (r) {
+    list.style.opacity = 1;
+    if (!r.ok) return alert(r.message);
+    pendingJob = null;
+    load();
+  }).catch(function (e) { list.style.opacity = 1; alert('ส่งข้อมูลไม่สำเร็จ: ' + e.message); });
+}
+function failJob(id) {
+  var reason = prompt('ส่งไม่ได้เพราะอะไร? (เช่น ร้านปิด / ของไม่พร้อม)');
+  if (reason === null) return;
+  if (!reason.trim()) return alert('กรุณาใส่เหตุผล');
+  api({ action: 'failJob', userId: profile.userId, jobId: id, reason: reason.trim() }).then(function (r) {
+    if (!r.ok) return alert(r.message);
+    load();
+  });
+}
+</script>
+</body>
+</html>
